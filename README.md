@@ -1,6 +1,12 @@
 # SakuraFrp MCP 签到
 
-用 Playwright 驱动浏览器完成 SakuraFrp 每日签到，以 MCP server（stdio）对外提供工具。只用 Playwright 做浏览器自动化，不调用 OpenAI/OCR 等外部服务，也没有邮件和定时任务逻辑。
+用 Playwright 驱动浏览器完成 SakuraFrp 每日签到，以 MCP server 对外提供工具。只用 Playwright 做浏览器自动化，不调用 OpenAI/OCR 等外部服务，也没有邮件和定时任务逻辑。
+
+支持：
+
+- stdio：本地 MCP 客户端直接启动
+- streamable-http / sse：Docker 或远程部署，HTTP 远程调用
+- 可选 `MCP_API_KEY` Bearer Token 鉴权
 
 ## 安装
 
@@ -17,7 +23,7 @@ python -m playwright install chromium
 CHROME_BINARY_PATH=C:\Program Files\Google\Chrome\Application\chrome.exe
 ```
 
-## MCP 配置
+## 本地 MCP 配置（stdio）
 
 stdio server 入口：`server.py`。
 
@@ -38,6 +44,80 @@ stdio server 入口：`server.py`。
 }
 ```
 
+## Docker 部署（远程 MCP）
+
+复制环境变量文件并修改：
+
+```bash
+cp .env.example .env
+```
+
+`.env` 至少填写：
+
+```env
+SAKURAFRP_USER=your_username
+SAKURAFRP_PASS=your_password
+MCP_API_KEY=change-me-to-a-long-random-token
+MCP_PORT=8000
+```
+
+构建并启动：
+
+```bash
+docker compose up -d --build
+```
+
+或者直接用 Docker：
+
+```bash
+docker build -t sakurafrp-mcp .
+docker run -d --name sakurafrp-mcp --restart unless-stopped \
+  -p 8000:8000 --env-file .env sakurafrp-mcp
+```
+
+远程 MCP 地址：
+
+```text
+http://<服务器IP或域名>:8000/mcp
+```
+
+健康检查：
+
+```bash
+curl http://127.0.0.1:8000/healthz
+```
+
+远程 MCP 客户端配置示例（带 Bearer Token）：
+
+```json
+{
+  "mcpServers": {
+    "sakurafrp": {
+      "type": "http",
+      "url": "http://<服务器IP或域名>:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer change-me-to-a-long-random-token"
+      }
+    }
+  }
+}
+```
+
+说明：
+
+- 容器默认 `MCP_TRANSPORT=streamable-http`、`MCP_HOST=0.0.0.0`、`MCP_PORT=8000`
+- 设置 `MCP_API_KEY` 后，除 `/healthz` 外所有请求需要 `Authorization: Bearer <MCP_API_KEY>`；公网部署务必设置
+- 需要旧版 SSE 客户端时，把 `MCP_TRANSPORT` 改为 `sse`，连接地址为 `/sse`
+- 需要无状态 HTTP（例如多实例/重启不保留会话）时，设置 `MCP_STATELESS_HTTP=true`
+- 容器内默认 `SAKURAFRP_HEADLESS=true`，适合无桌面环境
+
+## 远程部署验证码限制
+
+签到可能触发 GeeTest 九宫格验证码。本项目只用 Playwright，不做验证码识别：
+
+1. 本地 `headless=false` 调用时，浏览器会保持打开并等待 `captcha_timeout` 秒，可手动完成验证码，工具随后刷新页面确认结果。
+2. Docker 默认无头模式遇到验证码会立即返回 `captcha_required`，需要人工处理验证码的场景请在有桌面/可交互浏览器的环境以 `SAKURAFRP_HEADLESS=false` 运行。
+
 ## 工具
 
 ### `sakurafrp_checkin`
@@ -57,6 +137,11 @@ stdio server 入口：`server.py`。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
+| `MCP_TRANSPORT` | `stdio` | `stdio` / `streamable-http` / `sse` |
+| `MCP_HOST` | `127.0.0.1` | HTTP 监听地址；Dockerfile 设为 `0.0.0.0` |
+| `MCP_PORT` | `8000` | HTTP 监听端口 |
+| `MCP_API_KEY` | 空 | 可选静态 Bearer Token；为空时不鉴权 |
+| `MCP_STATELESS_HTTP` | `false` | streamable-http 是否无状态 |
 | `SAKURAFRP_TIMEOUT_MS` | `20000` | Playwright 元素等待超时毫秒数 |
 | `SAKURAFRP_LOGIN_URL` | `https://www.natfrp.com/user/` | 登录页地址 |
 | `CHROME_BINARY_PATH` | 自动查找 | 指定 Chrome/Chromium 可执行文件 |
@@ -79,13 +164,3 @@ stdio server 入口：`server.py`。
 - `captcha_required`：出现 GeeTest 验证码，但当前为无头模式或未设置等待时间
 - `captcha_timeout`：等待人工完成验证码超时
 - `login_failed` / `timeout` / `error` / `failed`：失败原因，部分结果带失败截图路径
-
-## 验证码说明
-
-签到可能触发 GeeTest 九宫格验证码。本项目只用 Playwright，不做验证码识别：
-
-1. 保持 `headless=false`。
-2. 工具调用后浏览器会保持打开并等待 `captcha_timeout` 秒。
-3. 在浏览器里手动完成验证码，工具会刷新页面确认签到结果。
-
-无头模式遇到验证码会立即返回 `captcha_required`，不会伪装成功。
