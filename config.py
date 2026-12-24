@@ -35,7 +35,6 @@ class Settings:
     captcha_timeout: int
     timeout_ms: int
     login_url: str
-    chrome_binary_path: str | None
 
     @classmethod
     def from_sources(
@@ -69,5 +68,4 @@ class Settings:
             timeout_ms=max(1_000, _env_int("SAKURAFRP_TIMEOUT_MS", DEFAULT_TIMEOUT_MS)),
             login_url=os.environ.get("SAKURAFRP_LOGIN_URL", DEFAULT_LOGIN_URL).strip()
             or DEFAULT_LOGIN_URL,
-            chrome_binary_path=os.environ.get("CHROME_BINARY_PATH", "").strip() or None,
         )

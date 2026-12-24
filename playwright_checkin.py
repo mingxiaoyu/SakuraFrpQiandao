@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -28,26 +26,6 @@ USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/120.0.0.0 Safari/537.36"
 )
-
-
-def _resolve_chrome_path(configured: str | None) -> str | None:
-    if configured and os.path.exists(configured):
-        return configured
-
-    for executable in ("google-chrome", "google-chrome-stable", "chrome", "chromium"):
-        found = shutil.which(executable)
-        if found:
-            return found
-
-    candidates = [
-        Path(os.environ.get("PROGRAMFILES", "")) / "Google/Chrome/Application/chrome.exe",
-        Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Google/Chrome/Application/chrome.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/Application/chrome.exe",
-    ]
-    for candidate in candidates:
-        if str(candidate) and candidate.is_file():
-            return str(candidate)
-    return None
 
 
 async def _screenshot(page: Page, name: str) -> str | None:
@@ -286,9 +264,9 @@ async def _checkin(page: Page, settings: Settings) -> dict[str, Any]:
 
 
 async def _launch(playwright: Any, settings: Settings) -> Browser:
-    options: dict[str, Any] = {
-        "headless": settings.headless,
-        "args": [
+    return await playwright.chromium.launch(
+        headless=settings.headless,
+        args=[
             "--window-size=1280,800",
             "--disable-blink-features=AutomationControlled",
             "--lang=zh-CN",
@@ -296,11 +274,7 @@ async def _launch(playwright: Any, settings: Settings) -> Browser:
             "--no-sandbox",
             "--disable-dev-shm-usage",
         ],
-    }
-    chrome_path = _resolve_chrome_path(settings.chrome_binary_path)
-    if chrome_path:
-        options["executable_path"] = chrome_path
-    return await playwright.chromium.launch(**options)
+    )
 
 
 async def run_checkin(settings: Settings) -> dict[str, Any]:

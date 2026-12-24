@@ -17,11 +17,7 @@ pip install -r requirements.txt
 python -m playwright install chromium
 ```
 
-如果本机已有 Chrome，可跳过 `playwright install chromium`，通过 `CHROME_BINARY_PATH` 指定：
-
-```env
-CHROME_BINARY_PATH=C:\Program Files\Google\Chrome\Application\chrome.exe
-```
+`playwright_checkin.py` 只通过 Playwright 内置 Chromium 启动浏览器，不读取、不查找、不调用本地 Chrome。
 
 ## 本地 MCP 配置（stdio）
 
@@ -144,7 +140,6 @@ curl http://127.0.0.1:8000/healthz
 | `MCP_STATELESS_HTTP` | `false` | streamable-http 是否无状态 |
 | `SAKURAFRP_TIMEOUT_MS` | `20000` | Playwright 元素等待超时毫秒数 |
 | `SAKURAFRP_LOGIN_URL` | `https://www.natfrp.com/user/` | 登录页地址 |
-| `CHROME_BINARY_PATH` | 自动查找 | 指定 Chrome/Chromium 可执行文件 |
 
 返回结构示例：
 
