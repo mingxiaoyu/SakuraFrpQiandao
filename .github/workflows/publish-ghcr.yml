@@ -1,10 +1,15 @@
-name: Publish Docker image to GHCR
+name: Publish MCP Docker image to GHCR
 
 on:
   push:
     branches:
       - mcp
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Extra image tag to publish (optional)"
+        required: false
+        default: ""
 
 concurrency:
   group: ghcr-mcp-${{ github.ref }}
@@ -21,12 +26,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
       - name: Prepare lowercase image name
         id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-mcp" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -44,13 +52,14 @@ jobs:
             type=ref,event=branch
             type=sha,format=short
             type=raw,value=latest
+            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '' }}
 
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

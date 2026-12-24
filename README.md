@@ -66,12 +66,14 @@ docker compose up -d --build
 也可以直接拉取 GHCR 镜像（`mcp` 分支推送自动发布）：
 
 ```bash
-docker pull ghcr.io/<owner>/<repo>:latest
+docker pull ghcr.io/<owner>/<repo>-mcp:latest
 docker run -d --name sakurafrp-mcp --restart unless-stopped \
-  -p 8000:8000 --env-file .env ghcr.io/<owner>/<repo>:latest
+  -p 8000:8000 --env-file .env ghcr.io/<owner>/<repo>-mcp:latest
 ```
 
-工作流：`.github/workflows/publish-ghcr.yml`，推送 `mcp` 分支或手动触发后发布 `latest`、`mcp` 和 `sha-<short>` 标签。
+工作流：`.github/workflows/publish-ghcr.yml`，推送 `mcp` 分支或手动触发后发布 `linux/amd64`/`linux/arm64` 镜像，标签包括 `latest`、分支名 `mcp`、`sha-<short>`，手动触发时还可额外指定一个标签。
+
+镜像名带 `-mcp` 后缀，与 `main` 分支旧工作流推送的 `ghcr.io/<owner>/<repo>` 分开，两个分支各自发布不会互相覆盖 `latest`。
 
 或者直接用 Docker：
 
