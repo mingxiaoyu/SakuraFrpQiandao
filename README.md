@@ -113,6 +113,8 @@ curl http://127.0.0.1:8000/healthz
 
 说明：
 
+- 远程 MCP 客户端只配置 `url` 和 `Authorization`；`SAKURAFRP_USER` / `SAKURAFRP_PASS` 配在部署 MCP 服务器的 `.env` 中，工具调用时不传账号密码
+- 工具调用时也可显式传 `username` / `password`，会覆盖服务器环境变量；通常不需要
 - 容器默认 `MCP_TRANSPORT=streamable-http`、`MCP_HOST=0.0.0.0`、`MCP_PORT=8000`
 - 设置 `MCP_API_KEY` 后，除 `/healthz` 外所有请求需要 `Authorization: Bearer <MCP_API_KEY>`；公网部署务必设置
 - 需要旧版 SSE 客户端时，把 `MCP_TRANSPORT` 改为 `sse`，连接地址为 `/sse`
