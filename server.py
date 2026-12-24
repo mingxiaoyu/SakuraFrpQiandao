@@ -7,7 +7,7 @@ import os
 from typing import Any
 
 import uvicorn
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from config import Settings
 from playwright_checkin import run_checkin
@@ -26,11 +26,9 @@ MCP_PORT = int(os.environ.get("MCP_PORT", "8000"))
 MCP_API_KEY = os.environ.get("MCP_API_KEY", "").strip()
 MCP_STATELESS_HTTP = _env_bool("MCP_STATELESS_HTTP", False)
 
-mcp = FastMCP(
+mcp = MCPServer(
     "sakurafrp-checkin",
-    host=MCP_HOST,
-    port=MCP_PORT,
-    stateless_http=MCP_STATELESS_HTTP,
+    version="0.1.0",
 )
 
 
@@ -118,9 +116,12 @@ def main() -> None:
         )
 
     app = (
-        mcp.streamable_http_app()
+        mcp.streamable_http_app(
+            host=MCP_HOST,
+            stateless_http=MCP_STATELESS_HTTP,
+        )
         if MCP_TRANSPORT == "streamable-http"
-        else mcp.sse_app()
+        else mcp.sse_app(host=MCP_HOST)
     )
     if MCP_API_KEY:
         app = BearerAuthMiddleware(app, MCP_API_KEY)

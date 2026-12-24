@@ -1,5 +1,5 @@
 # MCP server
-mcp>=1.27.0
+mcp>=2,<3
 
 # Browser automation only
 playwright>=1.46.0
