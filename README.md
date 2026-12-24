@@ -63,6 +63,16 @@ MCP_PORT=8000
 docker compose up -d --build
 ```
 
+也可以直接拉取 GHCR 镜像（`mcp` 分支推送自动发布）：
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:latest
+docker run -d --name sakurafrp-mcp --restart unless-stopped \
+  -p 8000:8000 --env-file .env ghcr.io/<owner>/<repo>:latest
+```
+
+工作流：`.github/workflows/publish-ghcr.yml`，推送 `mcp` 分支或手动触发后发布 `latest`、`mcp` 和 `sha-<short>` 标签。
+
 或者直接用 Docker：
 
 ```bash
