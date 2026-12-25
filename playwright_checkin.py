@@ -127,12 +127,45 @@ async def _is_visible(page: Page, selector: str) -> bool:
         return False
 
 
-async def _text_visible(page: Page, selector: str, text: str) -> bool:
+async def _visible_page_text(page: Page) -> str:
     try:
-        locator = page.locator(selector, has_text=text).first
-        return await locator.is_visible()
+        return await page.locator("body").inner_text(timeout=2_000)
     except PlaywrightError:
-        return False
+        return ""
+
+
+async def _is_checked_in(page: Page) -> bool:
+    # The success hint is not guaranteed to stay inside a <p> element; match
+    # it against all rendered page text instead of a specific tag.
+    compact = "".join((await _visible_page_text(page)).split())
+    return CHECKED_TEXT in compact
+
+
+async def _page_text_excerpt(page: Page, limit: int = 500) -> str | None:
+    text = " ".join((await _visible_page_text(page)).split())
+    return text[:limit] or None
+
+
+def _outcome_from_payload(
+    payload: dict[str, Any],
+    images: list[CaptchaImage] | None = None,
+) -> CheckinOutcome:
+    result_images = list(images or [])
+    screenshot = payload.get("screenshot")
+    if not result_images and isinstance(screenshot, str) and screenshot:
+        try:
+            data = Path(screenshot).read_bytes()
+        except OSError:
+            pass
+        else:
+            result_images.append(
+                CaptchaImage(
+                    name=Path(screenshot).name,
+                    mime_type="image/png",
+                    data=data,
+                )
+            )
+    return CheckinOutcome(payload=payload, images=result_images)
 
 
 async def _dismiss_age_gate(page: Page) -> None:
@@ -190,7 +223,7 @@ def _success_payload(page: Page) -> dict[str, Any]:
 
 
 async def _final_status(page: Page, settings: Settings) -> dict[str, Any]:
-    if await _text_visible(page, "p", CHECKED_TEXT):
+    if await _is_checked_in(page):
         return _success_payload(page)
 
     try:
@@ -206,15 +239,16 @@ async def _final_status(page: Page, settings: Settings) -> dict[str, Any]:
             "screenshot": shot,
         }
     except PlaywrightTimeoutError:
-        if await _text_visible(page, "p", CHECKED_TEXT):
+        if await _is_checked_in(page):
             return _success_payload(page)
         shot = await _screenshot(page, "checkin_unknown.png")
         return {
-            "status": "failed",
-            "checked_in": False,
-            "message": "无法确认签到结果：未找到签到按钮或已签到提示。",
+            "status": "unknown",
+            "checked_in": None,
+            "message": "无法确认签到结果：未找到签到按钮，也未匹配到已签到提示，请读取页面截图或文本确认。",
             "url": page.url,
             "screenshot": shot,
+            "page_text": await _page_text_excerpt(page),
         }
 
 
@@ -223,7 +257,7 @@ async def _wait_for_captcha_or_result(
 ) -> dict[str, Any] | None:
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
-        if await _text_visible(page, "p", CHECKED_TEXT):
+        if await _is_checked_in(page):
             return _success_payload(page)
         if await _is_visible(page, CAPTCHA_SELECTOR):
             return None
@@ -392,7 +426,7 @@ async def _open_page(playwright: Any, settings: Settings) -> tuple[Browser, Page
 
 
 async def _checkin(page: Page, settings: Settings) -> dict[str, Any] | str:
-    if await _text_visible(page, "p", CHECKED_TEXT):
+    if await _is_checked_in(page):
         return {
             "status": "already_checked_in",
             "checked_in": True,
@@ -404,7 +438,7 @@ async def _checkin(page: Page, settings: Settings) -> dict[str, Any] | str:
     try:
         await button.wait_for(state="visible", timeout=10_000)
     except PlaywrightTimeoutError:
-        if await _text_visible(page, "p", CHECKED_TEXT):
+        if await _is_checked_in(page):
             return {
                 "status": "already_checked_in",
                 "checked_in": True,
@@ -413,11 +447,12 @@ async def _checkin(page: Page, settings: Settings) -> dict[str, Any] | str:
             }
         shot = await _screenshot(page, "checkin_button_not_found.png")
         return {
-            "status": "failed",
-            "checked_in": False,
-            "message": "未找到签到按钮，页面结构可能已变化。",
+            "status": "unknown",
+            "checked_in": None,
+            "message": "未找到签到按钮，也未匹配到已签到提示；页面结构可能已变化或今日已签到，请读取页面截图或文本确认。",
             "url": page.url,
             "screenshot": shot,
+            "page_text": await _page_text_excerpt(page),
         }
 
     await button.click()
@@ -490,19 +525,19 @@ async def run_checkin(settings: Settings) -> CheckinOutcome:
 
         login_error = await _login(page, settings)
         if login_error is not None:
-            return CheckinOutcome(payload=login_error)
+            return _outcome_from_payload(login_error)
 
         await _dismiss_age_gate(page)
         result = await _checkin(page, settings)
 
         if not isinstance(result, str):
-            return CheckinOutcome(payload=result)
+            return _outcome_from_payload(result)
 
         if settings.captcha_timeout <= 0:
             captcha, images, _ = await _capture_captcha(page)
             shot = await _screenshot(page, "captcha_required.png")
-            return CheckinOutcome(
-                payload={
+            return _outcome_from_payload(
+                {
                     "status": "captcha_required",
                     "checked_in": False,
                     "message": "出现 GeeTest 验证码，但 captcha_timeout=0，未创建可提交的验证码会话。",
@@ -510,7 +545,7 @@ async def run_checkin(settings: Settings) -> CheckinOutcome:
                     "screenshot": shot,
                     "captcha": captcha,
                 },
-                images=images,
+                images,
             )
 
         session_id = secrets.token_urlsafe(12)
@@ -609,7 +644,7 @@ async def submit_captcha(session_id: str, positions: list[int]) -> CheckinOutcom
 
         deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline:
-            if await _text_visible(page, "p", CHECKED_TEXT):
+            if await _is_checked_in(page):
                 await _drop_session(session_id)
                 return CheckinOutcome(payload=_success_payload(page))
             if not await _is_visible(page, CAPTCHA_SELECTOR):
@@ -632,7 +667,7 @@ async def submit_captcha(session_id: str, positions: list[int]) -> CheckinOutcom
             return outcome
 
         await page.wait_for_timeout(2_000)
-        if await _text_visible(page, "p", CHECKED_TEXT):
+        if await _is_checked_in(page):
             await _drop_session(session_id)
             return CheckinOutcome(payload=_success_payload(page))
 
@@ -640,7 +675,7 @@ async def submit_captcha(session_id: str, positions: list[int]) -> CheckinOutcom
         await page.wait_for_timeout(2_000)
         final = await _final_status(page, session.settings)
         await _drop_session(session_id)
-        return CheckinOutcome(payload=final)
+        return _outcome_from_payload(final)
 
     except PlaywrightTimeoutError as exc:
         await _drop_session(session_id)

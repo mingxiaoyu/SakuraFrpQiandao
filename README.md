@@ -127,7 +127,7 @@ curl http://127.0.0.1:8000/healthz
 
 1. `sakurafrp_checkin` 遇到验证码时保持浏览器会话存活，返回 `status: "captcha_required"`、`session_id` 和验证码截图（MCP image content）。截图上用红色数字标出可点击候选格子的编号。
 2. AI Agent 读取图片，找出与目标/参考图相同的格子，调用 `sakurafrp_submit_captcha(session_id, positions=[...])` 提交编号。
-3. 若验证码未通过，工具会返回新的 `captcha_retry` 截图，可继续读图重试；通过后返回最终签到结果并关闭浏览器会话。
+3. 若验证码未通过，工具会返回新的 `captcha_retry` 截图，可继续读图重试；通过后返回最终签到结果并关闭浏览器会话。若验证码通过后页面既没有签到按钮、也没有匹配到已签到提示，会返回 `unknown`（`checked_in: null`）而不是误报 `failed`，并附带页面截图和文本片段供确认。
 4. 会话有效期由 `captcha_timeout` 控制，默认 120 秒；可用 `sakurafrp_cancel_checkin` 手动关闭会话。
 
 ## 工具
@@ -214,4 +214,6 @@ curl http://127.0.0.1:8000/healthz
 - `invalid_arguments`：提交的 `positions` 为空或超出编号范围
 - `session_expired`：验证码会话不存在或等待超过 `captcha_timeout`
 - `cancelled`：验证码会话已取消
-- `login_failed` / `timeout` / `error` / `failed`：失败原因，部分结果带失败截图路径
+- `unknown`：无法确认签到结果（未找到签到按钮，也未匹配到已签到提示），`checked_in` 为 `null`，附带页面截图和 `page_text`，不应直接当作失败
+- `failed`：已确认签到未完成（签到按钮仍存在）
+- `login_failed` / `timeout` / `error`：其他失败原因；带页面截图时同时作为 MCP 图片内容返回
