@@ -121,18 +121,20 @@ curl http://127.0.0.1:8000/healthz
 - 需要无状态 HTTP（例如多实例/重启不保留会话）时，设置 `MCP_STATELESS_HTTP=true`
 - 容器内默认 `SAKURAFRP_HEADLESS=true`，适合无桌面环境
 
-## 远程部署验证码限制
+## 验证码流程（由 AI Agent 读图）
 
-签到可能触发 GeeTest 九宫格验证码。本项目只用 Playwright，不做验证码识别：
+签到可能触发 GeeTest 九宫格验证码。本项目只用 Playwright，不配置也不调用外部 OCR/视觉模型 API；无头模式同样可用，由调用该 MCP 工具的 AI Agent 自己看图作答：
 
-1. 本地 `headless=false` 调用时，浏览器会保持打开并等待 `captcha_timeout` 秒，可手动完成验证码，工具随后刷新页面确认结果。
-2. Docker 默认无头模式遇到验证码会立即返回 `captcha_required`，需要人工处理验证码的场景请在有桌面/可交互浏览器的环境以 `SAKURAFRP_HEADLESS=false` 运行。
+1. `sakurafrp_checkin` 遇到验证码时保持浏览器会话存活，返回 `status: "captcha_required"`、`session_id` 和验证码截图（MCP image content）。截图上用红色数字标出可点击候选格子的编号。
+2. AI Agent 读取图片，找出与目标/参考图相同的格子，调用 `sakurafrp_submit_captcha(session_id, positions=[...])` 提交编号。
+3. 若验证码未通过，工具会返回新的 `captcha_retry` 截图，可继续读图重试；通过后返回最终签到结果并关闭浏览器会话。
+4. 会话有效期由 `captcha_timeout` 控制，默认 120 秒；可用 `sakurafrp_cancel_checkin` 手动关闭会话。
 
 ## 工具
 
 ### `sakurafrp_checkin`
 
-登录 `https://www.natfrp.com/user/` 并执行每日签到。
+登录 `https://www.natfrp.com/user/` 并执行每日签到。出现验证码时返回验证码截图和 `session_id`，等待 AI Agent 调用 `sakurafrp_submit_captcha` 继续。
 
 参数：
 
@@ -140,8 +142,25 @@ curl http://127.0.0.1:8000/healthz
 | --- | --- | --- |
 | `username` | 否 | SakuraFrp 账号；留空用 `SAKURAFRP_USER` |
 | `password` | 否 | SakuraFrp 密码；留空用 `SAKURAFRP_PASS` |
-| `headless` | 否 | 是否无头模式，默认 `false`（可用 `SAKURAFRP_HEADLESS` 配置） |
-| `captcha_timeout` | 否 | 等待人工完成验证码的秒数，默认 `120`（可用 `SAKURAFRP_CAPTCHA_TIMEOUT` 配置） |
+| `headless` | 否 | 是否无头模式，默认 `false`（可用 `SAKURAFRP_HEADLESS` 配置）；无头模式可由 Agent 读图完成验证码 |
+| `captcha_timeout` | 否 | 验证码会话等待 Agent 提交的秒数，默认 `120`（可用 `SAKURAFRP_CAPTCHA_TIMEOUT` 配置） |
+
+### `sakurafrp_submit_captcha`
+
+提交 AI Agent 读图后选择的验证码位置编号。
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `session_id` | 是 | `sakurafrp_checkin` 返回的验证码会话 ID |
+| `positions` | 是 | 截图上红色数字编号数组（1-based），选择所有与目标/参考图匹配的候选格子 |
+
+### `sakurafrp_cancel_checkin`
+
+关闭待处理的验证码会话并退出浏览器。
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `session_id` | 是 | 要关闭的验证码会话 ID |
 
 其他环境变量：
 
@@ -166,10 +185,33 @@ curl http://127.0.0.1:8000/healthz
 }
 ```
 
+出现验证码时返回示例（响应同时带 `captcha.png` 图片内容）：
+
+```json
+{
+  "status": "captcha_required",
+  "checked_in": false,
+  "message": "出现 GeeTest 验证码。请读取附带验证码截图中的红色编号...",
+  "url": "https://www.natfrp.com/user/",
+  "session_id": "...",
+  "expires_in": 120,
+  "captcha": {
+    "type": "geetest_grid",
+    "image_names": ["captcha.png"],
+    "clickable_positions": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "items": [{"position": 1, "x": 0, "y": 0, "width": 0, "height": 0}],
+    "instructions": "..."
+  }
+}
+```
+
 常见 `status`：
 
 - `success`：签到成功
 - `already_checked_in`：今日已签到
-- `captcha_required`：出现 GeeTest 验证码，但当前为无头模式或未设置等待时间
-- `captcha_timeout`：等待人工完成验证码超时
+- `captcha_required`：出现 GeeTest 验证码，等待 AI Agent 读图并调用 `sakurafrp_submit_captcha`
+- `captcha_retry`：提交的验证码未通过，附带新截图，继续读图重试
+- `invalid_arguments`：提交的 `positions` 为空或超出编号范围
+- `session_expired`：验证码会话不存在或等待超过 `captcha_timeout`
+- `cancelled`：验证码会话已取消
 - `login_failed` / `timeout` / `error` / `failed`：失败原因，部分结果带失败截图路径

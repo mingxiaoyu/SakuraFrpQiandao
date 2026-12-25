@@ -1,6 +1,6 @@
 [project]
 name = "sakurafrp-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "SakuraFrp daily check-in MCP server powered by Playwright"
 requires-python = ">=3.10"
 dependencies = [
